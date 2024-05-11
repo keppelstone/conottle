@@ -24,149 +24,100 @@
 
 package conottle;
 
+import static org.awaitility.Awaitility.await;
+
+import coco4j.ProtectiveFuture;
+import coco4j.Semaphores;
+import coco4j.ThreadFactories;
 import elf4j.Logger;
+import java.util.concurrent.*;
+import javax.annotation.concurrent.ThreadSafe;
+import lombok.Builder;
 import lombok.Data;
-import lombok.NoArgsConstructor;
 import lombok.NonNull;
 import lombok.ToString;
-import org.apache.commons.pool2.ObjectPool;
-import org.apache.commons.pool2.impl.GenericObjectPool;
-import org.apache.commons.pool2.impl.GenericObjectPoolConfig;
 
-import javax.annotation.concurrent.ThreadSafe;
-import java.util.concurrent.*;
-
-/**
- * Provides throttling on concurrent tasks per client, and on total number of clients serviced concurrently.
- */
+/** Provides throttling on concurrent tasks per client, and on total number of clients serviced concurrently. */
 @ThreadSafe
 @ToString
 public final class Conottle implements ClientTaskExecutor, AutoCloseable {
-    private static final int DEFAULT_MAX_TOTAL_CLIENTS_IN_PARALLEL =
-            Math.max(16, Runtime.getRuntime().availableProcessors());
-    private static final int DEFAULT_MAX_CONCURRENCY_PER_CLIENT =
-            Math.max(16, Runtime.getRuntime().availableProcessors());
+    private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
     private static final Logger logger = Logger.instance();
-    private final ExecutorService adminExecutorService = Executors.newSingleThreadExecutor();
-    private final ConcurrentMap<Object, PendingWorkAwareExecutor> activeThrottlingExecutors;
-    private final ObjectPool<PendingWorkAwareExecutor> throttlingExecutorPool;
+    private final ExecutorService adminExecutorService = Executors.newSingleThreadExecutor(
+            ThreadFactories.newPlatformThreadFactory(this.getClass().getName() + "-admin-thread"));
 
-    private Conottle(@NonNull Builder builder) {
-        this.activeThrottlingExecutors = new ConcurrentHashMap<>(builder.maxTotalClientsInParallel);
-        this.throttlingExecutorPool =
-                new GenericObjectPool<>(new PooledExecutorFactory(builder.maxConcurrencyPerClient),
-                        getThrottlingExecutorPoolConfig(builder.maxTotalClientsInParallel));
-        logger.atTrace().log("Success constructing: {}", this);
+    private final ConcurrentMap<Object, SingleClientThrottlingTaskExecutor> activeThrottlingExecutors;
+    private final Semaphore clientTotalThrottle;
+    private final int maxParallelismPerClient;
+    private final ExecutorService workerExecutorService;
+
+    @Builder
+    private Conottle(int maxClientsPermitted, int maxParallelismPerClient, ExecutorService workerExecutorService) {
+        maxClientsPermitted = requireNonNegativeOrThrow(maxClientsPermitted);
+        this.activeThrottlingExecutors = new ConcurrentHashMap<>(maxClientsPermitted);
+        this.clientTotalThrottle = new Semaphore(maxClientsPermitted);
+        this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
+        this.workerExecutorService =
+                workerExecutorService == null ? Executors.newFixedThreadPool(DEFAULT_MAX) : workerExecutorService;
     }
 
-    @NonNull
-    private static GenericObjectPoolConfig<PendingWorkAwareExecutor> getThrottlingExecutorPoolConfig(int poolSizeMaxTotal) {
-        GenericObjectPoolConfig<PendingWorkAwareExecutor> throttlingExecutorPoolConfig =
-                new GenericObjectPoolConfig<>();
-        throttlingExecutorPoolConfig.setMaxTotal(poolSizeMaxTotal);
-        return throttlingExecutorPoolConfig;
+    private static int requireNonNegativeOrThrow(int value) {
+        if (value < 0) {
+            throw new IllegalArgumentException("Negative value is not allowed: " + value);
+        }
+        if (value == 0) {
+            logger.atDebug().log("Using default value: {}", DEFAULT_MAX);
+            return DEFAULT_MAX;
+        }
+        return value;
     }
 
     @Override
-    @NonNull
-    public CompletableFuture<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
+    @NonNull public Future<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
         return submit(Executors.callable(command, null), clientId);
     }
 
     @Override
-    @NonNull
-    public <V> CompletableFuture<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
+    @NonNull public <V> Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
         CompletableFutureHolder<V> taskCompletableFutureHolder = new CompletableFutureHolder<>();
         activeThrottlingExecutors.compute(clientId, (k, presentExecutor) -> {
-            PendingWorkAwareExecutor executor = (presentExecutor == null) ? borrowFromPool() : presentExecutor;
+            SingleClientThrottlingTaskExecutor executor =
+                    (presentExecutor == null) ? checkOutSingleClientExecutor() : presentExecutor;
             taskCompletableFutureHolder.setCompletableFuture(executor.submit(task));
             return executor;
         });
         CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
-        CompletableFuture<V> copy = taskCompletableFuture.thenApply(r -> r);
-        taskCompletableFuture.whenCompleteAsync((r, e) -> activeThrottlingExecutors.computeIfPresent(clientId,
-                (k, checkedExecutor) -> {
-                    if (checkedExecutor.moreWorkPendingAfterTaskComplete()) {
+        Future<V> copy = new ProtectiveFuture<>(taskCompletableFuture);
+        taskCompletableFuture.whenCompleteAsync(
+                (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, checkedExecutor) -> {
+                    if (checkedExecutor.hasMoreWork()) {
                         return checkedExecutor;
                     }
-                    returnToPool(checkedExecutor);
+                    checkInSingleClientExecutor();
                     return null;
-                }), adminExecutorService);
+                }),
+                adminExecutorService);
         return copy;
     }
 
     @Override
     public void close() {
-        this.throttlingExecutorPool.close();
+        workerExecutorService.shutdown();
+        await().forever().until(workerExecutorService::isTerminated);
+        adminExecutorService.shutdown();
     }
 
     int countActiveExecutors() {
         return activeThrottlingExecutors.size();
     }
 
-    private PendingWorkAwareExecutor borrowFromPool() {
-        try {
-            return throttlingExecutorPool.borrowObject();
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to borrow executor from pool " + throttlingExecutorPool, e);
-        }
+    private @NonNull SingleClientThrottlingTaskExecutor checkOutSingleClientExecutor() {
+        Semaphores.acquireInterruptiblyUnchecked(clientTotalThrottle);
+        return new SingleClientThrottlingTaskExecutor(maxParallelismPerClient, workerExecutorService);
     }
 
-    private void returnToPool(PendingWorkAwareExecutor throttlingExecutor) {
-        adminExecutorService.submit(() -> {
-            try {
-                throttlingExecutorPool.returnObject(throttlingExecutor);
-            } catch (Exception e) {
-                logger.atWarn()
-                        .log(e, "Ignoring failure of returning {} to {}", throttlingExecutor, throttlingExecutorPool);
-            }
-        });
-    }
-
-    /**
-     * Builder that can customize throttle limit on per-client concurrent tasks, and/or limit on total number of clients
-     * concurrently serviced
-     */
-    @NoArgsConstructor
-    public static final class Builder {
-        private int maxTotalClientsInParallel = DEFAULT_MAX_TOTAL_CLIENTS_IN_PARALLEL;
-        private int maxConcurrencyPerClient = DEFAULT_MAX_CONCURRENCY_PER_CLIENT;
-
-        /**
-         * @return the concurrent throttler instance
-         */
-        @NonNull
-        public Conottle build() {
-            return new Conottle(this);
-        }
-
-        /**
-         * @param val
-         *         max number of clients that can be concurrent serviced
-         * @return the same builder instance
-         */
-        public Builder maxTotalClientsInParallel(int val) {
-            if (val < 1) {
-                throw new IllegalArgumentException(
-                        "max client total in parallel should be greater than 1 but is: " + val);
-            }
-            maxTotalClientsInParallel = val;
-            return this;
-        }
-
-        /**
-         * @param val
-         *         max number of tasks that can be concurrently executed per each client
-         * @return the name builder instance
-         */
-        public Builder maxConcurrencyPerClient(int val) {
-            if (val < 1) {
-                throw new IllegalArgumentException(
-                        "max concurrency per client should be greater than 1 but is: " + val);
-            }
-            maxConcurrencyPerClient = val;
-            return this;
-        }
+    private void checkInSingleClientExecutor() {
+        clientTotalThrottle.release();
     }
 
     @Data

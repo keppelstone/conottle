@@ -24,7 +24,11 @@
 
 package conottle;
 
+import static org.awaitility.Awaitility.await;
+
+import coco4j.ProtectiveFuture;
 import coco4j.Semaphores;
+import coco4j.ThreadFactories;
 import elf4j.Logger;
 import java.util.Objects;
 import java.util.concurrent.*;
@@ -40,6 +44,9 @@ import lombok.ToString;
 public final class Conottle implements ClientTaskExecutor, AutoCloseable {
     private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
     private static final Logger logger = Logger.instance();
+    private final ExecutorService adminExecutorService = Executors.newSingleThreadExecutor(
+            ThreadFactories.newPlatformThreadFactory(this.getClass().getName() + "-admin-thread"));
+
     private final ConcurrentMap<Object, SingleClientThrottlingTaskExecutor> activeThrottlingExecutors;
     private final Semaphore clientTotalThrottle;
     private final int maxParallelismPerClient;
@@ -67,12 +74,12 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
     }
 
     @Override
-    @NonNull public CompletableFuture<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
+    @NonNull public Future<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
         return submit(Executors.callable(command, null), clientId);
     }
 
     @Override
-    @NonNull public <V> CompletableFuture<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
+    @NonNull public <V> Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
         CompletableFutureHolder<V> taskCompletableFutureHolder = new CompletableFutureHolder<>();
         activeThrottlingExecutors.compute(clientId, (k, presentExecutor) -> {
             SingleClientThrottlingTaskExecutor executor =
@@ -81,7 +88,7 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
             return executor;
         });
         CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
-        CompletableFuture<V> copy = taskCompletableFuture.thenApply(r -> r);
+        Future<V> copy = new ProtectiveFuture<>(taskCompletableFuture);
         taskCompletableFuture.whenCompleteAsync(
                 (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, checkedExecutor) -> {
                     if (checkedExecutor.hasMoreWork()) {
@@ -89,13 +96,16 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
                     }
                     checkInSingleClientExecutor();
                     return null;
-                }));
+                }),
+                adminExecutorService);
         return copy;
     }
 
     @Override
     public void close() {
         workerExecutorService.shutdown();
+        await().forever().until(workerExecutorService::isTerminated);
+        adminExecutorService.shutdown();
     }
 
     int countActiveExecutors() {

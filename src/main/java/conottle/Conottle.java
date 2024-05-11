@@ -30,7 +30,6 @@ import coco4j.ProtectiveFuture;
 import coco4j.Semaphores;
 import coco4j.ThreadFactories;
 import elf4j.Logger;
-import java.util.Objects;
 import java.util.concurrent.*;
 import javax.annotation.concurrent.ThreadSafe;
 import lombok.Builder;
@@ -59,7 +58,7 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
         this.clientTotalThrottle = new Semaphore(maxClientsPermitted);
         this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
         this.workerExecutorService =
-                Objects.requireNonNullElse(workerExecutorService, Executors.newFixedThreadPool(DEFAULT_MAX));
+                workerExecutorService == null ? Executors.newFixedThreadPool(DEFAULT_MAX) : workerExecutorService;
     }
 
     private static int requireNonNegativeOrThrow(int value) {

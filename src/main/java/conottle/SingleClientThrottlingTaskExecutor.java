@@ -49,6 +49,6 @@ final class SingleClientThrottlingTaskExecutor {
     public @NonNull <V> CompletableFuture<V> submit(Callable<V> task) {
         Semaphores.acquireInterruptiblyUnchecked(clientParallelismThrottle);
         return CompletableFuture.supplyAsync(Tasks.asSupplierUnchecked(task), workerExecutor)
-                .whenComplete((r, e) -> clientParallelismThrottle.release());
+                .whenCompleteAsync((r, e) -> clientParallelismThrottle.release());
     }
 }

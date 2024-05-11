@@ -47,21 +47,21 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
 
     @Builder
     private Conottle(int maxClientsPermitted, int maxParallelismPerClient, ExecutorService workerExecutorService) {
-        maxClientsPermitted = requirePositiveElseOrThrow(maxClientsPermitted, DEFAULT_MAX);
+        maxClientsPermitted = requireNonNegativeOrThrow(maxClientsPermitted);
         this.activeThrottlingExecutors = new ConcurrentHashMap<>(maxClientsPermitted);
         this.clientTotalThrottle = new Semaphore(maxClientsPermitted);
-        this.maxParallelismPerClient = requirePositiveElseOrThrow(maxParallelismPerClient, DEFAULT_MAX);
+        this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
         this.workerExecutorService =
                 Objects.requireNonNullElse(workerExecutorService, Executors.newFixedThreadPool(DEFAULT_MAX));
     }
 
-    private static int requirePositiveElseOrThrow(int value, int defaultValue) {
+    private static int requireNonNegativeOrThrow(int value) {
         if (value < 0) {
             throw new IllegalArgumentException("Negative value is not allowed: " + value);
         }
         if (value == 0) {
-            logger.atDebug().log("Using default value: {}", defaultValue);
-            return defaultValue;
+            logger.atDebug().log("Using default value: {}", DEFAULT_MAX);
+            return DEFAULT_MAX;
         }
         return value;
     }
@@ -89,14 +89,13 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
                     }
                     checkInSingleClientExecutor();
                     return null;
-                }),
-                workerExecutorService);
+                }));
         return copy;
     }
 
     @Override
     public void close() {
-        workerExecutorService.close();
+        workerExecutorService.shutdown();
     }
 
     int countActiveExecutors() {

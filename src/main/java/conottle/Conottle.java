@@ -53,12 +53,11 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
 
     @Builder
     private Conottle(int maxClientsPermitted, int maxParallelismPerClient, ExecutorService workerExecutorService) {
-        maxClientsPermitted = requireNonNegativeOrThrow(maxClientsPermitted);
-        this.activeThrottlingExecutors = new ConcurrentHashMap<>(maxClientsPermitted);
-        this.clientTotalThrottle = new Semaphore(maxClientsPermitted);
+        this.activeThrottlingExecutors = new ConcurrentHashMap<>(requireNonNegativeOrThrow(maxClientsPermitted));
+        this.clientTotalThrottle = new Semaphore(requireNonNegativeOrThrow(maxClientsPermitted));
         this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
         this.workerExecutorService =
-                workerExecutorService == null ? Executors.newFixedThreadPool(DEFAULT_MAX) : workerExecutorService;
+                workerExecutorService == null ? Executors.newWorkStealingPool(DEFAULT_MAX) : workerExecutorService;
     }
 
     private static int requireNonNegativeOrThrow(int value) {

@@ -24,24 +24,31 @@
 
 package conottle;
 
+import coco4j.Semaphores;
+import coco4j.Tasks;
+import java.util.concurrent.*;
 import lombok.NonNull;
+import lombok.ToString;
 
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
+@ToString
+final class SingleClientThrottlingTaskExecutor {
+    private final int maxParallelism;
+    private final Semaphore clientParallelismThrottle;
+    private final ExecutorService workerExecutor;
 
-/**
- * Async task executor. Implementations can provide throttling.
- */
-interface PendingWorkAwareExecutor {
-    /**
-     * Intended to be called after each task is completed by this service.
-     *
-     * @return true if this executor has more pending tasks after the task whose completion triggered this method
-     *         invocation
-     */
-    boolean moreWorkPendingAfterTaskComplete();
+    public SingleClientThrottlingTaskExecutor(int maxParallelismPerClient, ExecutorService workerExecutor) {
+        this.maxParallelism = maxParallelismPerClient;
+        this.clientParallelismThrottle = new Semaphore(maxParallelismPerClient);
+        this.workerExecutor = workerExecutor;
+    }
 
-    @NonNull <V> CompletableFuture<V> submit(Callable<V> task);
+    public boolean hasMoreWork() {
+        return clientParallelismThrottle.availablePermits() < maxParallelism;
+    }
 
-    void shutdown();
+    public @NonNull <V> CompletableFuture<V> submit(Callable<V> task) {
+        Semaphores.acquireInterruptiblyUnchecked(clientParallelismThrottle);
+        return CompletableFuture.supplyAsync(Tasks.asSupplierUnchecked(task), workerExecutor)
+                .whenCompleteAsync((r, e) -> clientParallelismThrottle.release());
+    }
 }

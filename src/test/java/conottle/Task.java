@@ -24,13 +24,12 @@
 
 package conottle;
 
-import coco4j.CocoUtils;
+import coco4j.Threads;
 import elf4j.Logger;
-import lombok.Getter;
-import lombok.ToString;
-
 import java.time.Duration;
 import java.util.concurrent.Callable;
+import lombok.Getter;
+import lombok.ToString;
 
 @ToString
 @Getter
@@ -52,7 +51,7 @@ public class Task implements Callable<Task>, Runnable {
         this.startTimeMillis = System.currentTimeMillis();
         this.executionThreadName = Thread.currentThread().getName();
         trace.log("started {}", this);
-        CocoUtils.sleepInterruptibly(minDuration);
+        Threads.sleepUninterruptiblyUnchecked(minDuration);
         this.endTimeMillis = System.currentTimeMillis();
         trace.log("completed {} in {}", this, this.getActualDuration());
         return this;

@@ -79,20 +79,20 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
     @Override
     public <V> @NonNull Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
         CompletableFutureHolder<V> taskCompletableFutureHolder = new CompletableFutureHolder<>();
-        activeThrottlingExecutors.compute(clientId, (k, presentExecutor) -> {
+        activeThrottlingExecutors.compute(clientId, (k, valueExecutor) -> {
             SingleClientThrottlingTaskExecutor executor =
-                    (presentExecutor == null) ? checkOutSingleClientExecutor() : presentExecutor;
+                    (valueExecutor == null) ? acquireClientExecutor() : valueExecutor;
             taskCompletableFutureHolder.setCompletableFuture(executor.submit(task));
             return executor;
         });
         CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
         CompletableFuture<V> copy = taskCompletableFuture.thenApply(r -> r);
         taskCompletableFuture.whenCompleteAsync(
-                (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, checkedExecutor) -> {
-                    if (checkedExecutor.hasMoreWork()) {
-                        return checkedExecutor;
+                (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, valueExecutor) -> {
+                    if (valueExecutor.hasMoreWork()) {
+                        return valueExecutor;
                     }
-                    checkInSingleClientExecutor();
+                    releaseClientExecutor();
                     return null;
                 }),
                 adminExecutorService);
@@ -110,12 +110,12 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
         return activeThrottlingExecutors.size();
     }
 
-    private @NonNull SingleClientThrottlingTaskExecutor checkOutSingleClientExecutor() {
+    private @NonNull SingleClientThrottlingTaskExecutor acquireClientExecutor() {
         Semaphores.acquireInterruptiblyUnchecked(clientTotalThrottle);
         return new SingleClientThrottlingTaskExecutor(maxParallelismPerClient, workerExecutorService);
     }
 
-    private void checkInSingleClientExecutor() {
+    private void releaseClientExecutor() {
         clientTotalThrottle.release();
     }
 

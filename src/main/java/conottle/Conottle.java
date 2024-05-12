@@ -86,7 +86,7 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
             return executor;
         });
         CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
-        Future<V> copy = new DefensiveFuture<>(taskCompletableFuture);
+        CompletableFuture<V> copy = taskCompletableFuture.thenApply(r -> r);
         taskCompletableFuture.whenCompleteAsync(
                 (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, checkedExecutor) -> {
                     if (checkedExecutor.hasMoreWork()) {
@@ -96,7 +96,7 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
                     return null;
                 }),
                 adminExecutorService);
-        return copy;
+        return new DefensiveFuture<>(copy);
     }
 
     @Override

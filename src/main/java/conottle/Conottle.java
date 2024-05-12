@@ -26,7 +26,7 @@ package conottle;
 
 import static org.awaitility.Awaitility.await;
 
-import coco4j.ProtectiveFuture;
+import coco4j.DefensiveFuture;
 import coco4j.Semaphores;
 import coco4j.ThreadFactories;
 import elf4j.Logger;
@@ -86,7 +86,7 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
             return executor;
         });
         CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
-        Future<V> copy = new ProtectiveFuture<>(taskCompletableFuture);
+        Future<V> copy = new DefensiveFuture<>(taskCompletableFuture);
         taskCompletableFuture.whenCompleteAsync(
                 (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, checkedExecutor) -> {
                     if (checkedExecutor.hasMoreWork()) {

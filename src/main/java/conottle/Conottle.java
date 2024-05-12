@@ -28,7 +28,6 @@ import static org.awaitility.Awaitility.await;
 
 import coco4j.DefensiveFuture;
 import coco4j.Semaphores;
-import coco4j.ThreadFactories;
 import elf4j.Logger;
 import java.util.concurrent.*;
 import javax.annotation.concurrent.ThreadSafe;
@@ -41,10 +40,11 @@ import lombok.ToString;
 @ThreadSafe
 @ToString
 public final class Conottle implements ClientTaskExecutor, AutoCloseable {
-    private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
     private static final Logger logger = Logger.instance();
-    private final ExecutorService adminExecutorService = Executors.newSingleThreadExecutor(
-            ThreadFactories.newPlatformThreadFactory(this.getClass().getName() + "-admin-thread"));
+    private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
+    private static final int ADMIN_WORKER_PARALLELISM =
+            Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
+    private final ExecutorService adminExecutorService = Executors.newWorkStealingPool(ADMIN_WORKER_PARALLELISM);
 
     private final ConcurrentMap<Object, SingleClientThrottlingTaskExecutor> activeThrottlingExecutors;
     private final Semaphore clientTotalThrottle;
@@ -72,12 +72,14 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
     }
 
     @Override
-    @NonNull public Future<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
+    @NonNull
+    public Future<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
         return submit(Executors.callable(command, null), clientId);
     }
 
     @Override
-    @NonNull public <V> Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
+    @NonNull
+    public <V> Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
         CompletableFutureHolder<V> taskCompletableFutureHolder = new CompletableFutureHolder<>();
         activeThrottlingExecutors.compute(clientId, (k, presentExecutor) -> {
             SingleClientThrottlingTaskExecutor executor =

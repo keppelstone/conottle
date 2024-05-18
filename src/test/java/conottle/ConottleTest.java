@@ -80,7 +80,7 @@ class ConottleTest {
 
         @Test
         void customizedMaxActiveClients() {
-            testExecute(Conottle.builder().maxClientsPermitted(42).build());
+            testExecute(Conottle.builder().maxClientsInParallel(42).build());
         }
 
         @Test
@@ -97,7 +97,7 @@ class ConottleTest {
             int clientTaskCount = 10;
             try (Conottle conottle = Conottle.builder()
                     .maxParallelismPerClient(4)
-                    .maxClientsPermitted(100)
+                    .maxClientsInParallel(100)
                     .build()) {
                 int activeExecutorCount = 0;
                 List<Future<Task>> futures = new ArrayList<>(); // class Task implements Callable<Task>

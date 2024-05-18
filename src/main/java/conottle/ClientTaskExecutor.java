@@ -25,6 +25,7 @@
 package conottle;
 
 import java.util.concurrent.Callable;
+import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
@@ -38,8 +39,9 @@ public interface ClientTaskExecutor {
      * @param clientId A key representing a client whose tasks are throttled while running in parallel
      * @return {@link Future} holding the run status of the {@code command}
      */
-    Future<Void> execute(Runnable command, Object clientId);
-
+    default Future<Void> execute(Runnable command, Object clientId) {
+        return submit(Executors.callable(command, null), clientId);
+    }
     /**
      * @param task {@link Callable} task to run asynchronously. All such tasks under the same {@code clientId} are run
      *     in parallel, albeit throttled at a maximum concurrency.

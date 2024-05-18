@@ -45,7 +45,7 @@ class SampleUsageTest {
     @Nested
     class submit {
         Conottle conottle = Conottle.builder()
-                .maxClientsPermitted(100)
+                .maxClientsInParallel(100)
                 .maxParallelismPerClient(4)
                 .workerExecutorService(Executors.newCachedThreadPool())
                 .build();

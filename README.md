@@ -29,27 +29,24 @@ Install as a compile-scope dependency in Maven or other build tools alike.
 ```java
 public interface ClientTaskExecutor {
     /**
-     * @param command
-     *         {@link Runnable} command to run asynchronously. All such commands under the same {@code clientId} are run
-     *         in parallel, albeit throttled at a maximum concurrency.
-     * @param clientId
-     *         A key representing a client whose tasks are throttled while running in parallel
+     * @param command {@link Runnable} command to run asynchronously. All such commands under the same {@code clientId}
+     *     are run in parallel, albeit throttled at a maximum concurrency.
+     * @param clientId A key representing a client whose tasks are throttled while running in parallel
      * @return {@link Future} holding the run status of the {@code command}
      */
-    Future<Void> execute(Runnable command, Object clientId);
-
+    default Future<Void> execute(Runnable command, Object clientId) {
+        return submit(Executors.callable(command, null), clientId);
+    }
     /**
-     * @param task
-     *         {@link Callable} task to run asynchronously. All such tasks under the same {@code clientId} are run in
-     *         parallel, albeit throttled at a maximum concurrency.
-     * @param clientId
-     *         A key representing a client whose tasks are throttled while running in parallel
-     * @param <V>
-     *         Type of the task result
+     * @param task {@link Callable} task to run asynchronously. All such tasks under the same {@code clientId} are run
+     *     in parallel, albeit throttled at a maximum concurrency.
+     * @param clientId A key representing a client whose tasks are throttled while running in parallel
+     * @param <V> Type of the task result
      * @return {@link Future} representing the result of the {@code task}
      */
     <V> Future<V> submit(Callable<V> task, Object clientId);
 }
+
 ```
 
 The interface uses `Future` as the return type, mainly to reduce conceptual weight of the API. The implementation
@@ -62,7 +59,7 @@ import java.util.concurrent.Executors;
 
 class submit {
     Conottle conottle = Conottle.builder()
-            .maxClientsPermitted(100)
+            .maxClientsInParallel(100)
             .maxParallelismPerClient(4)
             .workerExecutorService(Executors.newCachedThreadPool())
             .build();
@@ -111,7 +108,7 @@ All builder parameters are optional:
 
 - `maxParallelismPerClient` is the maximum concurrency at which one single client's tasks can execute. If omitted or set
   to a non-positive integer, then the default is the larger between 16 and `Runtime.getRuntime().availableProcessors()`.
-- `maxClientsPermitted` is the maximum number of clients that can be serviced in parallel. If omitted or set to a
+- `maxClientsInParallel` is the maximum number of clients that can be serviced in parallel. If omitted or set to a
   non-positive integer, then the default is the larger between 16 and `Runtime.getRuntime().availableProcessors()`.
 - `workerExecutorService` is the global async thread pool to service all requests for all clients. If omitted, the
   default is a fixed sized thread pool whose capacity is the larger between 16

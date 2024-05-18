@@ -26,13 +26,13 @@ package conottle;
 
 import static org.awaitility.Awaitility.await;
 
+import coco4j.CompletableFutureHolder;
 import coco4j.DefensiveFuture;
 import coco4j.Semaphores;
 import elf4j.Logger;
 import java.util.concurrent.*;
 import javax.annotation.concurrent.ThreadSafe;
 import lombok.Builder;
-import lombok.Data;
 import lombok.NonNull;
 import lombok.ToString;
 
@@ -69,11 +69,6 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
             return DEFAULT_MAX;
         }
         return value;
-    }
-
-    @Override
-    public @NonNull Future<Void> execute(@NonNull Runnable command, @NonNull Object clientId) {
-        return submit(Executors.callable(command, null), clientId);
     }
 
     @Override
@@ -117,10 +112,5 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
 
     private void releaseClientExecutor() {
         clientTotalThrottle.release();
-    }
-
-    @Data
-    private static final class CompletableFutureHolder<V> {
-        private CompletableFuture<V> completableFuture;
     }
 }

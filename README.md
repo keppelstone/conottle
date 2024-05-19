@@ -37,6 +37,7 @@ public interface ClientTaskExecutor {
     default Future<Void> execute(Runnable command, Object clientId) {
         return submit(Executors.callable(command, null), clientId);
     }
+
     /**
      * @param task {@link Callable} task to run asynchronously. All such tasks under the same {@code clientId} are run
      *     in parallel, albeit throttled at a maximum concurrency.
@@ -107,12 +108,11 @@ class submit {
 All builder parameters are optional:
 
 - `maxParallelismPerClient` is the maximum concurrency at which one single client's tasks can execute. If omitted or set
-  to a non-positive integer, then the default is the larger between 16 and `Runtime.getRuntime().availableProcessors()`.
+  to a non-positive integer, then the default is `Runtime.getRuntime().availableProcessors()`.
 - `maxClientsInParallel` is the maximum number of clients that can be serviced in parallel. If omitted or set to a
-  non-positive integer, then the default is the larger between 16 and `Runtime.getRuntime().availableProcessors()`.
+  non-positive integer, then the default is `Runtime.getRuntime().availableProcessors()`.
 - `workerExecutorService` is the global async thread pool to service all requests for all clients. If omitted, the
-  default is a fixed sized thread pool whose capacity is the larger between 16
-  and `Runtime.getRuntime().availableProcessors()`.
+  default is a fork-join thread pool whose capacity is and `Runtime.getRuntime().availableProcessors()`.
 
 This API has no technical/programmatic upper limit on the parameter values to set for total number of parallelism or
 clients to be supported. Once set, the only limit is on runtime concurrency at any given moment: Before proceeding,

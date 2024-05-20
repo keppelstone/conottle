@@ -29,6 +29,7 @@ import static org.awaitility.Awaitility.await;
 import coco4j.CompletableFutureHolder;
 import coco4j.DefensiveFuture;
 import coco4j.Semaphores;
+import coco4j.ThreadFactories;
 import elf4j.Logger;
 import java.util.concurrent.*;
 import javax.annotation.concurrent.ThreadSafe;
@@ -42,9 +43,8 @@ import lombok.ToString;
 public final class Conottle implements ClientTaskExecutor, AutoCloseable {
     private static final Logger logger = Logger.instance();
     private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
-    private static final int ADMIN_WORKER_PARALLELISM =
-            Math.max(1, Runtime.getRuntime().availableProcessors() / 2);
-    private final ExecutorService adminExecutorService = Executors.newWorkStealingPool(ADMIN_WORKER_PARALLELISM);
+    private final ExecutorService adminExecutorService =
+            Executors.newCachedThreadPool(ThreadFactories.newPlatformThreadFactory("conottle-admin"));
 
     private final ConcurrentMap<Object, SingleClientThrottlingTaskExecutor> activeThrottlingExecutors;
     private final Semaphore clientTotalThrottle;
@@ -58,6 +58,7 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
         this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
         this.workerExecutorService =
                 workerExecutorService == null ? Executors.newWorkStealingPool(DEFAULT_MAX) : workerExecutorService;
+        logger.log("Constructed: {}", this);
     }
 
     private static int requireNonNegativeOrThrow(int value) {
@@ -65,7 +66,6 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
             throw new IllegalArgumentException("Negative value is not allowed: " + value);
         }
         if (value == 0) {
-            logger.atDebug().log("Using default value: {}", DEFAULT_MAX);
             return DEFAULT_MAX;
         }
         return value;
@@ -107,7 +107,8 @@ public final class Conottle implements ClientTaskExecutor, AutoCloseable {
 
     private @NonNull SingleClientThrottlingTaskExecutor acquireClientExecutor() {
         Semaphores.acquireInterruptiblyUnchecked(clientTotalThrottle);
-        return new SingleClientThrottlingTaskExecutor(maxParallelismPerClient, workerExecutorService);
+        return new SingleClientThrottlingTaskExecutor(
+                maxParallelismPerClient, workerExecutorService, adminExecutorService);
     }
 
     private void releaseClientExecutor() {

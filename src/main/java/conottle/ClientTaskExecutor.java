@@ -29,25 +29,25 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 /**
- * Implementation should provide throttle capability on concurrent tasks of each client, and optionally on total number
- * of clients serviced in parallel.
+ * Implementation should provide throttle capability on concurrent tasks of each client, and
+ * optionally on total number of clients serviced in parallel.
  */
 public interface ClientTaskExecutor {
-    /**
-     * @param command {@link Runnable} command to run asynchronously. All such commands under the same {@code clientId}
-     *     are run in parallel, albeit throttled at a maximum concurrency.
-     * @param clientId A key representing a client whose tasks are throttled while running in parallel
-     * @return {@link Future} holding the run status of the {@code command}
-     */
-    default Future<Void> execute(Runnable command, Object clientId) {
-        return submit(Executors.callable(command, null), clientId);
-    }
-    /**
-     * @param task {@link Callable} task to run asynchronously. All such tasks under the same {@code clientId} are run
-     *     in parallel, albeit throttled at a maximum concurrency.
-     * @param clientId A key representing a client whose tasks are throttled while running in parallel
-     * @param <V> Type of the task result
-     * @return {@link Future} representing the result of the {@code task}
-     */
-    <V> Future<V> submit(Callable<V> task, Object clientId);
+  /**
+   * @param command {@link Runnable} command to run asynchronously. All such commands under the same
+   *     {@code clientId} are run in parallel, albeit throttled at a maximum concurrency.
+   * @param clientId A key representing a client whose tasks are throttled while running in parallel
+   * @return {@link Future} holding the run status of the {@code command}
+   */
+  default Future<Void> execute(Runnable command, Object clientId) {
+    return submit(Executors.callable(command, null), clientId);
+  }
+  /**
+   * @param task {@link Callable} task to run asynchronously. All such tasks under the same
+   *     {@code clientId} are run in parallel, albeit throttled at a maximum concurrency.
+   * @param clientId A key representing a client whose tasks are throttled while running in parallel
+   * @param <V> Type of the task result
+   * @return {@link Future} representing the result of the {@code task}
+   */
+  <V> Future<V> submit(Callable<V> task, Object clientId);
 }

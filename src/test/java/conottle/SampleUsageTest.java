@@ -39,53 +39,56 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 class SampleUsageTest {
-    private static final Duration MIN_TASK_DURATION = Duration.ofMillis(100);
-    private static final Logger info = Logger.instance().atInfo();
+  private static final Duration MIN_TASK_DURATION = Duration.ofMillis(100);
+  private static final Logger info = Logger.instance().atInfo();
 
-    @Nested
-    class submit {
-        Conottle conottle = Conottle.builder()
-                .maxClientsInParallel(100)
-                .maxParallelismPerClient(4)
-                .workerExecutorService(Executors.newCachedThreadPool())
-                .build();
+  @Nested
+  class submit {
+    Conottle conottle = Conottle.builder()
+        .maxClientsInParallel(100)
+        .maxParallelismPerClient(4)
+        .workerExecutorService(Executors.newCachedThreadPool())
+        .build();
 
-        @Test
-        void customized() {
-            int clientCount = 2;
-            int clientTaskCount = 10;
-            List<Future<Task>> futures = new ArrayList<>(); // class Task implements Callable<Task>
-            int maxActiveExecutorCount = 0;
-            for (int c = 0; c < clientCount; c++) {
-                String clientId = "clientId-" + (c + 1);
-                for (int t = 0; t < clientTaskCount; t++) {
-                    futures.add(this.conottle.submit(new Task(clientId + "-task-" + t, MIN_TASK_DURATION), clientId));
-                    maxActiveExecutorCount = Math.max(maxActiveExecutorCount, conottle.countActiveExecutors());
-                }
-            }
-            assertEquals(clientCount, maxActiveExecutorCount, "should be 1:1 between a client and its executor");
-            int taskTotal = futures.size();
-            assertEquals(clientTaskCount * clientCount, taskTotal);
-            int doneCount = 0;
-            for (Future<Task> future : futures) {
-                if (future.isDone()) {
-                    doneCount++;
-                }
-            }
-            assertTrue(doneCount < futures.size());
-            info.log("not all of the {} tasks were done immediately", taskTotal);
-            info.atDebug().log("{} out of {} were done", doneCount, futures.size());
-            for (Future<Task> future : futures) {
-                await().until(future::isDone);
-            }
-            info.log("all of the {} tasks were done eventually", taskTotal);
-            await().until(() -> this.conottle.countActiveExecutors() == 0);
-            info.log("no active executor lingers when all tasks complete");
+    @Test
+    void customized() {
+      int clientCount = 2;
+      int clientTaskCount = 10;
+      List<Future<Task>> futures = new ArrayList<>(); // class Task implements Callable<Task>
+      int maxActiveExecutorCount = 0;
+      for (int c = 0; c < clientCount; c++) {
+        String clientId = "clientId-" + (c + 1);
+        for (int t = 0; t < clientTaskCount; t++) {
+          futures.add(
+              this.conottle.submit(new Task(clientId + "-task-" + t, MIN_TASK_DURATION), clientId));
+          maxActiveExecutorCount =
+              Math.max(maxActiveExecutorCount, conottle.countActiveExecutors());
         }
-
-        @AfterEach
-        void close() {
-            this.conottle.close();
+      }
+      assertEquals(
+          clientCount, maxActiveExecutorCount, "should be 1:1 between a client and its executor");
+      int taskTotal = futures.size();
+      assertEquals(clientTaskCount * clientCount, taskTotal);
+      int doneCount = 0;
+      for (Future<Task> future : futures) {
+        if (future.isDone()) {
+          doneCount++;
         }
+      }
+      assertTrue(doneCount < futures.size());
+      info.log("not all of the {} tasks were done immediately", taskTotal);
+      info.atDebug().log("{} out of {} were done", doneCount, futures.size());
+      for (Future<Task> future : futures) {
+        await().until(future::isDone);
+      }
+      info.log("all of the {} tasks were done eventually", taskTotal);
+      await().until(() -> this.conottle.countActiveExecutors() == 0);
+      info.log("no active executor lingers when all tasks complete");
     }
+
+    @AfterEach
+    void close() {
+      this.conottle.close();
+    }
+  }
 }

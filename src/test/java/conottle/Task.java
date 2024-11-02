@@ -34,42 +34,42 @@ import lombok.ToString;
 @ToString
 @Getter
 public class Task implements Callable<Task>, Runnable {
-    private static final Logger trace = Logger.instance().atTrace();
-    private final Object taskId;
-    private final Duration minDuration;
-    private String executionThreadName;
-    private Long startTimeMillis;
-    private Long endTimeMillis;
+  private static final Logger trace = Logger.instance().atTrace();
+  private final Object taskId;
+  private final Duration minDuration;
+  private String executionThreadName;
+  private Long startTimeMillis;
+  private Long endTimeMillis;
 
-    public Task(Object taskId, Duration minDuration) {
-        this.taskId = taskId;
-        this.minDuration = minDuration;
-    }
+  public Task(Object taskId, Duration minDuration) {
+    this.taskId = taskId;
+    this.minDuration = minDuration;
+  }
 
-    @Override
-    public Task call() {
-        this.startTimeMillis = System.currentTimeMillis();
-        this.executionThreadName = Thread.currentThread().getName();
-        trace.log("started {}", this);
-        Threads.sleepUninterruptiblyUnchecked(minDuration);
-        this.endTimeMillis = System.currentTimeMillis();
-        trace.log("completed {} in {}", this, this.getActualDuration());
-        return this;
-    }
+  @Override
+  public Task call() {
+    this.startTimeMillis = System.currentTimeMillis();
+    this.executionThreadName = Thread.currentThread().getName();
+    trace.log("started {}", this);
+    Threads.sleepUninterruptiblyUnchecked(minDuration);
+    this.endTimeMillis = System.currentTimeMillis();
+    trace.log("completed {} in {}", this, this.getActualDuration());
+    return this;
+  }
 
-    public Duration getActualDuration() {
-        if (!isComplete()) {
-            throw new IllegalStateException(this + " is not complete");
-        }
-        return Duration.ofMillis(this.endTimeMillis - this.startTimeMillis);
+  public Duration getActualDuration() {
+    if (!isComplete()) {
+      throw new IllegalStateException(this + " is not complete");
     }
+    return Duration.ofMillis(this.endTimeMillis - this.startTimeMillis);
+  }
 
-    @Override
-    public void run() {
-        this.call();
-    }
+  @Override
+  public void run() {
+    this.call();
+  }
 
-    private boolean isComplete() {
-        return this.endTimeMillis != null;
-    }
+  private boolean isComplete() {
+    return this.endTimeMillis != null;
+  }
 }

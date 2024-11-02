@@ -37,81 +37,89 @@ import lombok.Builder;
 import lombok.NonNull;
 import lombok.ToString;
 
-/** Provides throttling on concurrent tasks per client, and on total number of clients serviced concurrently. */
+/**
+ * Provides throttling on concurrent tasks per client, and on total number of clients serviced
+ * concurrently.
+ */
 @ThreadSafe
 @ToString
 public final class Conottle implements ClientTaskExecutor, AutoCloseable {
-    private static final Logger logger = Logger.instance();
-    private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
-    private final ExecutorService adminExecutorService =
-            Executors.newCachedThreadPool(ThreadFactories.newPlatformThreadFactory("conottle-admin"));
+  private static final Logger logger = Logger.instance();
+  private static final int DEFAULT_MAX = Math.max(16, Runtime.getRuntime().availableProcessors());
+  private final ExecutorService adminExecutorService =
+      Executors.newCachedThreadPool(ThreadFactories.newPlatformThreadFactory("conottle-admin"));
 
-    private final ConcurrentMap<Object, SingleClientThrottlingTaskExecutor> activeThrottlingExecutors;
-    private final Semaphore clientTotalThrottle;
-    private final int maxParallelismPerClient;
-    private final ExecutorService workerExecutorService;
+  private final ConcurrentMap<Object, SingleClientThrottlingTaskExecutor> activeThrottlingExecutors;
+  private final Semaphore clientTotalThrottle;
+  private final int maxParallelismPerClient;
+  private final ExecutorService workerExecutorService;
 
-    @Builder
-    private Conottle(int maxClientsInParallel, int maxParallelismPerClient, ExecutorService workerExecutorService) {
-        this.activeThrottlingExecutors = new ConcurrentHashMap<>(requireNonNegativeOrThrow(maxClientsInParallel));
-        this.clientTotalThrottle = new Semaphore(requireNonNegativeOrThrow(maxClientsInParallel));
-        this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
-        this.workerExecutorService =
-                workerExecutorService == null ? Executors.newWorkStealingPool(DEFAULT_MAX) : workerExecutorService;
-        logger.log("Constructed: {}", this);
+  @Builder
+  private Conottle(
+      int maxClientsInParallel,
+      int maxParallelismPerClient,
+      ExecutorService workerExecutorService) {
+    this.activeThrottlingExecutors =
+        new ConcurrentHashMap<>(requireNonNegativeOrThrow(maxClientsInParallel));
+    this.clientTotalThrottle = new Semaphore(requireNonNegativeOrThrow(maxClientsInParallel));
+    this.maxParallelismPerClient = requireNonNegativeOrThrow(maxParallelismPerClient);
+    this.workerExecutorService = workerExecutorService == null
+        ? Executors.newWorkStealingPool(DEFAULT_MAX)
+        : workerExecutorService;
+    logger.log("Constructed: {}", this);
+  }
+
+  private static int requireNonNegativeOrThrow(int value) {
+    if (value < 0) {
+      throw new IllegalArgumentException("Negative value is not allowed: " + value);
     }
-
-    private static int requireNonNegativeOrThrow(int value) {
-        if (value < 0) {
-            throw new IllegalArgumentException("Negative value is not allowed: " + value);
-        }
-        if (value == 0) {
-            return DEFAULT_MAX;
-        }
-        return value;
+    if (value == 0) {
+      return DEFAULT_MAX;
     }
+    return value;
+  }
 
-    @Override
-    public <V> @NonNull Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
-        CompletableFutureHolder<V> taskCompletableFutureHolder = new CompletableFutureHolder<>();
-        activeThrottlingExecutors.compute(clientId, (k, valueExecutor) -> {
-            SingleClientThrottlingTaskExecutor executor =
-                    (valueExecutor == null) ? acquireClientExecutor() : valueExecutor;
-            taskCompletableFutureHolder.setCompletableFuture(executor.submit(task));
-            return executor;
-        });
-        CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
-        CompletableFuture<V> copy = taskCompletableFuture.thenApply(r -> r);
-        taskCompletableFuture.whenCompleteAsync(
-                (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, valueExecutor) -> {
-                    if (valueExecutor.hasMoreWork()) {
-                        return valueExecutor;
-                    }
-                    releaseClientExecutor();
-                    return null;
-                }),
-                adminExecutorService);
-        return new DefensiveFuture<>(copy);
-    }
+  @Override
+  public <V> @NonNull Future<V> submit(@NonNull Callable<V> task, @NonNull Object clientId) {
+    CompletableFutureHolder<V> taskCompletableFutureHolder = new CompletableFutureHolder<>();
+    activeThrottlingExecutors.compute(clientId, (k, valueExecutor) -> {
+      SingleClientThrottlingTaskExecutor executor =
+          (valueExecutor == null) ? acquireClientExecutor() : valueExecutor;
+      taskCompletableFutureHolder.setCompletableFuture(executor.submit(task));
+      return executor;
+    });
+    CompletableFuture<V> taskCompletableFuture = taskCompletableFutureHolder.getCompletableFuture();
+    CompletableFuture<V> copy = taskCompletableFuture.thenApply(r -> r);
+    taskCompletableFuture.whenCompleteAsync(
+        (r, e) -> activeThrottlingExecutors.computeIfPresent(clientId, (k, valueExecutor) -> {
+          if (valueExecutor.hasMoreWork()) {
+            return valueExecutor;
+          }
+          releaseClientExecutor();
+          return null;
+        }),
+        adminExecutorService);
+    return new DefensiveFuture<>(copy);
+  }
 
-    @Override
-    public void close() {
-        workerExecutorService.shutdown();
-        await().forever().until(workerExecutorService::isTerminated);
-        adminExecutorService.shutdown();
-    }
+  @Override
+  public void close() {
+    workerExecutorService.shutdown();
+    await().forever().until(workerExecutorService::isTerminated);
+    adminExecutorService.shutdown();
+  }
 
-    int countActiveExecutors() {
-        return activeThrottlingExecutors.size();
-    }
+  int countActiveExecutors() {
+    return activeThrottlingExecutors.size();
+  }
 
-    private @NonNull SingleClientThrottlingTaskExecutor acquireClientExecutor() {
-        Semaphores.acquireInterruptiblyUnchecked(clientTotalThrottle);
-        return new SingleClientThrottlingTaskExecutor(
-                maxParallelismPerClient, workerExecutorService, adminExecutorService);
-    }
+  private @NonNull SingleClientThrottlingTaskExecutor acquireClientExecutor() {
+    Semaphores.acquireInterruptiblyUnchecked(clientTotalThrottle);
+    return new SingleClientThrottlingTaskExecutor(
+        maxParallelismPerClient, workerExecutorService, adminExecutorService);
+  }
 
-    private void releaseClientExecutor() {
-        clientTotalThrottle.release();
-    }
+  private void releaseClientExecutor() {
+    clientTotalThrottle.release();
+  }
 }

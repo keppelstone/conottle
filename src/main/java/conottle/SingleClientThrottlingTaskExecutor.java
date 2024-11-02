@@ -32,26 +32,26 @@ import lombok.ToString;
 
 @ToString
 final class SingleClientThrottlingTaskExecutor {
-    private final int maxParallelism;
-    private final Semaphore clientParallelismThrottle;
-    private final ExecutorService workerExecutor;
-    private final ExecutorService adminExecutor;
+  private final int maxParallelism;
+  private final Semaphore clientParallelismThrottle;
+  private final ExecutorService workerExecutor;
+  private final ExecutorService adminExecutor;
 
-    public SingleClientThrottlingTaskExecutor(
-            int maxParallelismPerClient, ExecutorService workerExecutor, ExecutorService adminExecutor) {
-        this.maxParallelism = maxParallelismPerClient;
-        this.clientParallelismThrottle = new Semaphore(maxParallelismPerClient);
-        this.workerExecutor = workerExecutor;
-        this.adminExecutor = adminExecutor;
-    }
+  public SingleClientThrottlingTaskExecutor(
+      int maxParallelismPerClient, ExecutorService workerExecutor, ExecutorService adminExecutor) {
+    this.maxParallelism = maxParallelismPerClient;
+    this.clientParallelismThrottle = new Semaphore(maxParallelismPerClient);
+    this.workerExecutor = workerExecutor;
+    this.adminExecutor = adminExecutor;
+  }
 
-    public boolean hasMoreWork() {
-        return clientParallelismThrottle.availablePermits() < maxParallelism;
-    }
+  public boolean hasMoreWork() {
+    return clientParallelismThrottle.availablePermits() < maxParallelism;
+  }
 
-    public @NonNull <V> CompletableFuture<V> submit(Callable<V> task) {
-        Semaphores.acquireInterruptiblyUnchecked(clientParallelismThrottle);
-        return CompletableFuture.supplyAsync(Tasks.asSupplierUnchecked(task), workerExecutor)
-                .whenCompleteAsync((r, e) -> clientParallelismThrottle.release(), adminExecutor);
-    }
+  public @NonNull <V> CompletableFuture<V> submit(Callable<V> task) {
+    Semaphores.acquireInterruptiblyUnchecked(clientParallelismThrottle);
+    return CompletableFuture.supplyAsync(Tasks.asSupplierUnchecked(task), workerExecutor)
+        .whenCompleteAsync((r, e) -> clientParallelismThrottle.release(), adminExecutor);
+  }
 }
